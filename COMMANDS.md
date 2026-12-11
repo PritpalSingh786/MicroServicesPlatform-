@@ -67,7 +67,7 @@ docker volume prune -f
 # 5. Unused networks remove
 docker network prune -f
 
-# 6. Aakhri saaf-safai (build cache waghaira)
+# 6. Last cleanup
 docker system prune -a --volumes -f
 
 docker ps -a
