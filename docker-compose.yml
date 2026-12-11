@@ -1,0 +1,184 @@
+# Run with:  docker compose up -d --build     (all secrets come from .env)
+name: ${COMPOSE_PROJECT_NAME:-microservices-platform}
+
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  # ------------------------------------------------------------------ databases
+  postgres_auth:
+    <<: *restart
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports: ["127.0.0.1:${POSTGRES_PORT}:5432"]
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mongo_blog:
+    <<: *restart
+    image: mongo:7
+    ports: ["127.0.0.1:${MONGO_PORT}:27017"]
+    volumes: [mongo_data:/data/db]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    <<: *restart
+    image: redis:7-alpine
+    command: redis-server /usr/local/etc/redis/redis.conf --requirepass ${REDIS_PASSWORD}
+    ports: ["127.0.0.1:${REDIS_PORT}:6379"]
+    volumes:
+      - ./infrastructure/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD} --no-auth-warning ping | grep PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  pgadmin:
+    <<: *restart
+    image: dpage/pgadmin4:8
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
+      PGADMIN_CONFIG_SERVER_MODE: "True"
+    ports: ["${PGADMIN_PORT}:80"]
+    volumes: [pgadmin_data:/var/lib/pgadmin]
+    depends_on:
+      postgres_auth: {condition: service_healthy}
+
+  # ------------------------------------------------------------------ services
+  auth_service:            # FastAPI + Strawberry GraphQL (PostgreSQL + Redis)
+    <<: *restart
+    build: ./auth_service
+    environment: &auth_env
+      DEBUG: ${DEBUG}
+      LOG_DIR: /app/logs
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD_ENCODED}@postgres_auth:5432/${POSTGRES_DB}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      JWT_ALGORITHM: ${JWT_ALGORITHM}
+      JWT_ISSUER: ${JWT_ISSUER}
+      JWT_AUDIENCE: ${JWT_AUDIENCE}
+      ACCESS_TOKEN_LIFETIME: ${ACCESS_TOKEN_LIFETIME}
+      REFRESH_TOKEN_LIFETIME: ${REFRESH_TOKEN_LIFETIME}
+      CSRF_SECRET_KEY: ${CSRF_SECRET_KEY}
+      EMAIL_HOST: ${EMAIL_HOST}
+      EMAIL_PORT: ${EMAIL_PORT}
+      EMAIL_HOST_USER: ${EMAIL_HOST_USER}
+      EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD}
+      EMAIL_FROM: ${EMAIL_FROM}
+      EMAIL_USE_TLS: ${EMAIL_USE_TLS}
+      EMAIL_USE_SSL: ${EMAIL_USE_SSL}
+      AUTH_PUBLIC_URL: ${AUTH_PUBLIC_URL}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+    ports: ["${AUTH_SERVICE_PORT}:8000"]
+    volumes: [./logs:/app/logs]
+    depends_on:
+      postgres_auth: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  auth_worker:             # Celery worker: sends the auth_service e-mails (broker = Redis db 1)
+    <<: *restart
+    build: ./auth_service
+    command: celery -A app.celery_app worker --loglevel=info --concurrency=2
+    environment:
+      <<: *auth_env
+      SERVICE_NAME: auth_worker
+    volumes: [./logs:/app/logs]
+    depends_on:
+      redis: {condition: service_healthy}
+      auth_service: {condition: service_healthy}
+
+  blog_service:            # Django + Graphene GraphQL (MongoDB) (file logging added -> ./logs/blog_service.log)
+    <<: *restart
+    build:
+      context: ./blog_service
+      dockerfile: Dockerfile.blog
+    environment:
+      SECRET_KEY: ${BLOG_DJANGO_SECRET_KEY}
+      DEBUG: ${DEBUG}
+      MONGO_HOST: mongo_blog
+      MONGO_PORT: 27017
+      MONGO_DB_NAME: ${MONGO_DB_NAME}
+      LOG_DIR: /app/logs
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      JWT_ALGORITHM: ${JWT_ALGORITHM}
+    command: sh -c "python -m migrations.migration_runner up && gunicorn --bind 0.0.0.0:8002 blog_service.wsgi:application"
+    ports: ["${BLOG_SERVICE_PORT}:8002"]
+    volumes:
+      - blog_media:/app/media
+      - ./logs:/app/logs
+    depends_on:
+      mongo_blog: {condition: service_healthy}
+
+  api_gateway:             # Django + Strawberry GraphQL: the only API the browser talks to
+    <<: *restart
+    build: ./api_gateway
+    environment:
+      DEBUG: ${DEBUG}
+      DJANGO_SECRET_KEY: ${GATEWAY_DJANGO_SECRET_KEY}
+      LOG_DIR: /app/logs
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      JWT_ALGORITHM: ${JWT_ALGORITHM}
+      JWT_ISSUER: ${JWT_ISSUER}
+      JWT_AUDIENCE: ${JWT_AUDIENCE}
+      AUTH_SERVICE_URL: http://auth_service:8000
+      BLOG_SERVICE_URL: http://blog_service:8002
+      BLOG_PUBLIC_URL: ${BLOG_PUBLIC_URL}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE}
+    ports: ["${API_GATEWAY_PORT}:8001"]
+    volumes: [./logs:/app/logs]
+    depends_on:
+      redis: {condition: service_healthy}
+      auth_service: {condition: service_healthy}
+      blog_service: {condition: service_started}
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8001/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  frontend:                # React + Vite (JavaScript), built into static files served by nginx
+    <<: *restart
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: ${VITE_API_URL}
+        VITE_WS_URL: ${VITE_WS_URL}
+    ports: ["${FRONTEND_PORT}:80"]
+    depends_on: [api_gateway]
+
+  nginx:                   # optional single entry point (same origin): http://localhost:9008
+    <<: *restart
+    image: nginx:1.27-alpine
+    ports: ["${NGINX_PORT}:80"]
+    volumes: [./infrastructure/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro]
+    depends_on: [api_gateway, frontend, blog_service]
+
+volumes:
+  postgres_data:
+  mongo_data:
+  redis_data:
+  pgadmin_data:
+  blog_media:

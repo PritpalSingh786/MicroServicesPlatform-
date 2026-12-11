@@ -1,0 +1,648 @@
+{
+  "info": {
+    "name": "api_gateway (all APIs, port 9001)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "health",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}",
+          "host": [
+            "{{baseUrl}}"
+          ]
+        },
+        "body": {
+          "mode": "graphql",
+          "graphql": {
+            "query": "{ health }",
+            "variables": "{}"
+          }
+        }
+      }
+    },
+    {
+      "name": "csrfToken",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}",
+          "host": [
+            "{{baseUrl}}"
+          ]
+        },
+        "body": {
+          "mode": "graphql",
+          "graphql": {
+            "query": "query { csrfToken { csrfToken } }",
+            "variables": "{}"
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const j = pm.response.json();",
+              "if (j.data) pm.collectionVariables.set('csrfToken', j.data.csrfToken.csrfToken);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "register",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}",
+          "host": [
+            "{{baseUrl}}"
+          ]
+        },
+        "body": {
+          "mode": "graphql",
+          "graphql": {
+            "query": "mutation($i: RegisterInput!) { register(input: $i) { success message userId email } }",
+            "variables": "{\n  \"i\": {\n    \"userId\": \"{{userId}}\",\n    \"email\": \"{{email}}\",\n    \"password\": \"{{password}}\"\n  }\n}"
+          }
+        }
+      }
+    },
+    {
+      "name": "verifyEmail (token from email link)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}",
+          "host": [
+            "{{baseUrl}}"
+          ]
+        },
+        "body": {
+          "mode": "graphql",
+          "graphql": {
+            "query": "mutation($u: String!, $t: String!) { verifyEmail(userId: $u, token: $t) { success message } }",
+            "variables": "{\n  \"u\": \"{{userId}}\",\n  \"t\": \"PASTE_TOKEN\"\n}"
+          }
+        }
+      }
+    },
+    {
+      "name": "login (mobile - returns refresh)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}",
+          "host": [
+            "{{baseUrl}}"
+          ]
+        },
+        "body": {
+          "mode": "graphql",
+          "graphql": {
+            "query": "mutation($i: LoginInput!) { login(input: $i) { access refresh user { id userId email } } }",
+            "variables": "{\n  \"i\": {\n    \"userId\": \"{{userId}}\",\n    \"password\": \"{{password}}\",\n    \"platform\": \"mobile\"\n  }\n}"
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const j = pm.response.json();",
+              "if (j.data && j.data.login) { pm.collectionVariables.set('accessToken', j.data.login.access); if (j.data.login.refresh) pm.collectionVariables.set('refreshToken', j.data.login.refresh); }"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "login (web - refresh in cookie)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}",
+          "host": [
+            "{{baseUrl}}"
+          ]
+        },
+        "body": {
+          "mode": "graphql",
+          "graphql": {
+            "query": "mutation($i: LoginInput!) { login(input: $i) { access user { id userId email } } }",
+            "variables": "{\n  \"i\": {\n    \"userId\": \"{{userId}}\",\n    \"password\": \"{{password}}\",\n    \"platform\": \"web\"\n  }\n}"
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const j = pm.response.json();",
+              "if (j.data && j.data.login) { pm.collectionVariables.set('accessToken', j.data.login.access); if (j.data.login.refresh) pm.collectionVariables.set('refreshToken', j.data.login.refresh); }"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "me",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}",
+          "host": [
+            "{{baseUrl}}"
+          ]
+        },
+        "body": {
+          "mode": "graphql",
+          "graphql": {
+            "query": "query { me { msg deviceId platform user { id userId email } } }",
+            "variables": "{}"
+          }
+        }
+      }
+    },
+    {
+      "name": "refreshToken (mobile)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}",
+          "host": [
+            "{{baseUrl}}"
+          ]
+        },
+        "body": {
+          "mode": "graphql",
+          "graphql": {
+            "query": "mutation($i: TokenInput!) { refreshToken(input: $i) { access refresh } }",
+            "variables": "{\n  \"i\": {\n    \"refresh\": \"{{refreshToken}}\",\n    \"platform\": \"mobile\"\n  }\n}"
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const j = pm.response.json();",
+              "if (j.data && j.data.refreshToken) { pm.collectionVariables.set('accessToken', j.data.refreshToken.access); if (j.data.refreshToken.refresh) pm.collectionVariables.set('refreshToken', j.data.refreshToken.refresh); }"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "refreshToken (web: run csrfToken first)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-CSRF-Token",
+            "value": "{{csrfToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}",
+          "host": [
+            "{{baseUrl}}"
+          ]
+        },
+        "body": {
+          "mode": "graphql",
+          "graphql": {
+            "query": "mutation($i: TokenInput!) { refreshToken(input: $i) { access } }",
+            "variables": "{\n  \"i\": {\n    \"platform\": \"web\"\n  }\n}"
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const j = pm.response.json();",
+              "if (j.data && j.data.refreshToken) { pm.collectionVariables.set('accessToken', j.data.refreshToken.access); if (j.data.refreshToken.refresh) pm.collectionVariables.set('refreshToken', j.data.refreshToken.refresh); }"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "allUploads",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}",
+          "host": [
+            "{{baseUrl}}"
+          ]
+        },
+        "body": {
+          "mode": "graphql",
+          "graphql": {
+            "query": "query { allUploads { id userId title description images createdAt } }",
+            "variables": "{}"
+          }
+        }
+      }
+    },
+    {
+      "name": "myUploads (auth)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}",
+          "host": [
+            "{{baseUrl}}"
+          ]
+        },
+        "body": {
+          "mode": "graphql",
+          "graphql": {
+            "query": "query { myUploads { id userId title description images createdAt } }",
+            "variables": "{}"
+          }
+        }
+      }
+    },
+    {
+      "name": "createUpload (attach image in body)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}",
+          "host": [
+            "{{baseUrl}}"
+          ]
+        },
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "operations",
+              "value": "{\"query\": \"mutation($title: String!, $description: String, $uploadedImages: [Upload!]) { createUpload(title: $title, description: $description, uploadedImages: $uploadedImages) { success message upload { id userId title description images createdAt } } }\", \"variables\": {\"title\": \"Hello\", \"description\": \"from Postman\", \"uploadedImages\": [null]}}",
+              "type": "text"
+            },
+            {
+              "key": "map",
+              "value": "{\"0\": [\"variables.uploadedImages.0\"]}",
+              "type": "text"
+            },
+            {
+              "key": "0",
+              "type": "file",
+              "src": []
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const j = pm.response.json();",
+              "if (j.data && j.data.createUpload && j.data.createUpload.upload) pm.collectionVariables.set('uploadId', j.data.createUpload.upload.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "upload(id)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}",
+          "host": [
+            "{{baseUrl}}"
+          ]
+        },
+        "body": {
+          "mode": "graphql",
+          "graphql": {
+            "query": "query($id: String!) { upload(id: $id) { id userId title description images createdAt } }",
+            "variables": "{\n  \"id\": \"{{uploadId}}\"\n}"
+          }
+        }
+      }
+    },
+    {
+      "name": "updateUpload",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}",
+          "host": [
+            "{{baseUrl}}"
+          ]
+        },
+        "body": {
+          "mode": "graphql",
+          "graphql": {
+            "query": "mutation($id: ID!, $title: String) { updateUpload(id: $id, title: $title) { success message upload { id userId title description images createdAt } } }",
+            "variables": "{\n  \"id\": \"{{uploadId}}\",\n  \"title\": \"Renamed\"\n}"
+          }
+        }
+      }
+    },
+    {
+      "name": "deleteUpload",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}",
+          "host": [
+            "{{baseUrl}}"
+          ]
+        },
+        "body": {
+          "mode": "graphql",
+          "graphql": {
+            "query": "mutation($id: ID!) { deleteUpload(id: $id) { success message } }",
+            "variables": "{\n  \"id\": \"{{uploadId}}\"\n}"
+          }
+        }
+      }
+    },
+    {
+      "name": "logout (mobile)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}",
+          "host": [
+            "{{baseUrl}}"
+          ]
+        },
+        "body": {
+          "mode": "graphql",
+          "graphql": {
+            "query": "mutation($i: TokenInput!) { logout(input: $i) { success message } }",
+            "variables": "{\n  \"i\": {\n    \"refresh\": \"{{refreshToken}}\",\n    \"platform\": \"mobile\"\n  }\n}"
+          }
+        }
+      }
+    },
+    {
+      "name": "forgotPassword",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}",
+          "host": [
+            "{{baseUrl}}"
+          ]
+        },
+        "body": {
+          "mode": "graphql",
+          "graphql": {
+            "query": "mutation($i: ForgotPasswordInput!) { forgotPassword(input: $i) { success message } }",
+            "variables": "{\n  \"i\": {\n    \"userId\": \"{{userId}}\"\n  }\n}"
+          }
+        }
+      }
+    },
+    {
+      "name": "passwordChange (id+token from email link)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}",
+          "host": [
+            "{{baseUrl}}"
+          ]
+        },
+        "body": {
+          "mode": "graphql",
+          "graphql": {
+            "query": "mutation($i: PasswordChangeInput!) { passwordChange(input: $i) { success message } }",
+            "variables": "{\n  \"i\": {\n    \"userId\": \"USER_UUID\",\n    \"token\": \"PASTE_TOKEN\",\n    \"newPassword\": \"newsecret1\",\n    \"confirmPassword\": \"newsecret1\"\n  }\n}"
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const j = pm.response.json(); if (j.data && j.data.passwordChange) pm.collectionVariables.set('password', 'newsecret1');"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "securePasswordChange",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}",
+          "host": [
+            "{{baseUrl}}"
+          ]
+        },
+        "body": {
+          "mode": "graphql",
+          "graphql": {
+            "query": "mutation($i: SecurePasswordChangeInput!) { securePasswordChange(input: $i) { success message redirect } }",
+            "variables": "{\n  \"i\": {\n    \"userId\": \"USER_UUID\",\n    \"token\": \"PASTE_TOKEN\",\n    \"currentPassword\": \"{{password}}\",\n    \"newPassword\": \"newsecret2\",\n    \"confirmPassword\": \"newsecret2\"\n  }\n}"
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const j = pm.response.json(); if (j.data && j.data.securePasswordChange) pm.collectionVariables.set('password', 'newsecret2');"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "accessToken",
+      "value": ""
+    },
+    {
+      "key": "refreshToken",
+      "value": ""
+    },
+    {
+      "key": "csrfToken",
+      "value": ""
+    },
+    {
+      "key": "uploadId",
+      "value": ""
+    },
+    {
+      "key": "userId",
+      "value": "demo_user"
+    },
+    {
+      "key": "email",
+      "value": "demo@example.com"
+    },
+    {
+      "key": "password",
+      "value": "secret12"
+    },
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:9001/graphql"
+    }
+  ]
+}
