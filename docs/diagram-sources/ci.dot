@@ -1,0 +1,16 @@
+digraph G {
+  rankdir=TB; nodesep=0.4; ranksep=0.45; bgcolor="white";
+  node [shape=box style="rounded,filled" fontname="DejaVu Sans" fontsize=13 margin="0.22,0.12" color="#475569" penwidth=1.3];
+  edge [fontname="DejaVu Sans" fontsize=11 color="#475569" penwidth=1.3];
+  pr   [label="Pull request to main\n(or push to main)" fillcolor="#dbeafe"];
+  up   [label="docker compose up\n(docker-compose.ci.yml: RAM databases + Mailpit)" fillcolor="#fef3c7"];
+  wait [label="Wait for health endpoints" fillcolor="#fef3c7"];
+  test [label="pytest: 181 API tests" fillcolor="#fef3c7"];
+  ok   [label="All pass\nMerge allowed" fillcolor="#dcfce7"];
+  no   [label="Any fail\nMerge blocked" fillcolor="#fee2e2"];
+  down [label="docker compose down -v\nall temporary data deleted" fillcolor="#f3e8ff"];
+  pr -> up -> wait -> test;
+  test -> ok; test -> no;
+  ok -> down [style=dashed]; no -> down [style=dashed];
+  {rank=same; ok; no;}
+}
