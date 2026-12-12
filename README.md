@@ -89,7 +89,19 @@ MicroServicesPlatform/
 
 The browser talks **only** to the API gateway. The gateway looks at the root field of every GraphQL request and forwards it to the right service.
 
-<p align="center"><img src="docs/images/architecture.png" alt="Architecture diagram: browser, API gateway, auth and blog services, databases" width="720"></p>
+```mermaid
+flowchart LR
+  B["Browser<br/>React + Vite :9000"] -->|"GraphQL over HTTP and WebSocket"| G["API Gateway<br/>Django :9001"]
+  G -->|"auth operations"| A["auth_service<br/>FastAPI + Strawberry :9002"]
+  G -->|"blog operations"| L["blog_service<br/>Django + Graphene :9003"]
+  A --> P[("PostgreSQL :9004")]
+  A --> R[("Redis :9006")]
+  G --> R
+  A -. "queue e-mail" .-> W["auth_worker<br/>Celery"]
+  W --> R
+  W --> S["SMTP server"]
+  L --> D[("MongoDB :9005")]
+```
 
 **Gateway responsibilities (it owns no database and no schema):**
 1. Assigns or keeps an `X-Request-ID` and logs it everywhere.
@@ -124,11 +136,51 @@ The browser talks **only** to the API gateway. The gateway looks at the root fie
 
 **Data stores**
 
-<p align="center"><img src="docs/images/data-stores.png" alt="Data stores: PostgreSQL, MongoDB and Redis" width="720"></p>
+```mermaid
+flowchart TB
+  subgraph PG["PostgreSQL (auth_service)"]
+    U["users<br/>id, user_id, email, hashed_password, email_verified, last_login"]
+    DV["devices<br/>device_name, ip_address, user_agent, last_login"]
+    U --- DV
+  end
+  subgraph MG["MongoDB (blog_service)"]
+    UP["uploads<br/>user_id, title, description, images, created_at"]
+  end
+  subgraph RD["Redis"]
+    K1["rate-limit counters"]
+    K2["blacklisted token ids + user token version"]
+    K3["one-time tokens: verify, reset, secure change"]
+    K4["pub/sub: logout events"]
+    K5["Celery queue (db 1)"]
+  end
+  U -. "user id inside JWT" .-> UP
+```
 
 **Authentication flow**
 
-<p align="center"><img src="docs/images/auth-flow.png" alt="Authentication flow: register, verify e-mail, login, authenticated request" width="720"></p>
+```mermaid
+sequenceDiagram
+  participant U as Browser
+  participant G as API Gateway
+  participant A as auth_service
+  participant R as Redis
+  participant W as Celery worker
+  U->>G: register
+  G->>A: register
+  A->>A: validate, hash password, save user
+  A->>R: store verify token
+  A-->>W: queue verification e-mail
+  W-->>U: e-mail with verify link
+  U->>A: open verify link
+  A->>R: check token, mark verified
+  U->>G: login (platform web)
+  G->>A: login
+  A-->>G: access token + Set-Cookie refresh_token
+  G-->>U: access token in body, refresh in HttpOnly cookie
+  U->>G: any request with Bearer access token
+  G->>R: blacklist + token version check
+  G->>A: forward
+```
 
 ---
 
@@ -162,7 +214,15 @@ Exact versions are pinned in each `requirements.txt` and `package.json`.
 
 File: `.github/workflows/ci.yml`, job name **API Tests**.
 
-<p align="center"><img src="docs/images/ci-flow.png" alt="CI pipeline: pull request to tests to merge decision" width="720"></p>
+```mermaid
+flowchart LR
+  PR["Pull request to main<br/>or push to main"] --> UP["docker compose up<br/>(docker-compose.ci.yml)"]
+  UP --> WT["Wait for health endpoints"]
+  WT --> T["pytest: 181 API tests"]
+  T -->|"all pass"| OK["Merge allowed"]
+  T -->|"any fail"| NO["Merge blocked"]
+  T --> DN["compose down -v<br/>all temporary data deleted"]
+```
 
 - **Triggers:** pull request to `main`, push to `main`, manual run.
 - **Temporary data:** in CI, PostgreSQL, MongoDB, Redis and uploaded images live in RAM (`tmpfs`) and are deleted when the job ends. Nothing touches a real database.
@@ -266,7 +326,23 @@ Real-time events use a **WebSocket** with the `graphql-transport-ws` protocol.
 
 ### 9.4 API request and response flow (create a post with images)
 
-<p align="center"><img src="docs/images/create-post-flow.png" alt="Create post flow through the gateway to blog_service and MongoDB" width="720"></p>
+```mermaid
+sequenceDiagram
+  participant U as Browser
+  participant G as API Gateway
+  participant R as Redis
+  participant B as blog_service
+  participant M as MongoDB
+  U->>G: POST /graphql multipart (createUpload + files + Bearer token)
+  G->>G: rate limit, verify JWT signature and expiry
+  G->>R: blacklist and token-version check
+  G->>B: forward the same multipart request
+  B->>B: verify JWT, save image files
+  B->>M: insert upload document
+  B-->>G: success + upload data + image URLs
+  G-->>U: GraphQL JSON response
+  U->>B: GET image URL (static media)
+```
 
 ### 9.5 Database interaction
 
