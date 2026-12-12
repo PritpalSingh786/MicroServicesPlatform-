@@ -380,7 +380,7 @@ Automated version of all of this: `cd tests && pytest -v`.
 
 ## 10. Demo Video
 
-▶ **Demo video:** _add your link here_ (e.g. `https://youtu.be/...`)
+▶ **Demo video:** https://youtu.be/mglxXbSv95Q?si=G_QB9e11WgIV6N0-
 
 ---
 
@@ -454,5 +454,4 @@ More commands (migrations, rebuild one service, nginx single-origin mode) are in
 
 **Pritpal Singh**
 - GitHub: [@PritpalSingh786](https://github.com/PritpalSingh786)
-- LinkedIn: _add your link_
-- E-mail: _add your e-mail_
+- E-mail: singhpritpal225@gmail.com
