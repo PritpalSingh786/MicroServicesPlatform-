@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  api-tests:
+    name: API Tests          # <- use exactly this name as the "required status check" in the branch ruleset
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      COMPOSE: docker compose --env-file .env.ci -f docker-compose.yml -f docker-compose.ci.yml
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tests/requirements.txt
+
+      - name: Install test dependencies
+        run: pip install -r tests/requirements.txt
+
+      - name: Start stack (temporary databases + Mailpit)
+        run: |
+          $COMPOSE up -d --build --wait --wait-timeout 300 \
+            postgres_auth mongo_blog redis mailpit auth_service auth_worker blog_service api_gateway
+
+      - name: Wait until every endpoint answers
+        run: |
+          curl -fs --retry 30 --retry-delay 2 --retry-connrefused http://localhost:9001/health
+          curl -fs --retry 30 --retry-delay 2 --retry-connrefused http://localhost:9002/health
+          curl -fs --retry 30 --retry-delay 2 --retry-connrefused http://localhost:8025/readyz
+          curl -fs --retry 30 --retry-delay 2 --retry-connrefused -X POST http://localhost:9003/graphql/ \
+            -H 'Content-Type: application/json' -d '{"query":"{ allUploads { id } }"}'
+
+      - name: Run API tests
+        run: |
+          set -a; . ./.env.ci; set +a
+          mkdir -p test-results
+          cd tests
+          pytest -v -p no:cacheprovider --junitxml=../test-results/junit.xml
+
+      - name: Show service logs on failure
+        if: failure()
+        run: $COMPOSE logs --no-color --tail=200
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-test-report
+          path: test-results/
+          if-no-files-found: ignore
+
+      - name: Tear down (deletes all temporary data)
+        if: always()
+        run: $COMPOSE down -v --remove-orphans

@@ -1,0 +1,38 @@
+# CI override. Used together with docker-compose.yml:
+#   docker compose --env-file .env.ci -f docker-compose.yml -f docker-compose.ci.yml up -d --build --wait <services>
+# - every database lives in RAM (tmpfs): nothing is saved, everything vanishes when the job ends
+# - Mailpit replaces SMTP so tests can read verification / reset e-mails
+# Needs Docker Compose >= 2.24 (!reset / !override), which ubuntu-latest runners have.
+services:
+  mailpit:
+    image: axllent/mailpit:v1.35.0
+    ports: ["127.0.0.1:8025:8025"]
+
+  postgres_auth:
+    restart: "no"
+    volumes: !reset []
+    tmpfs: [/var/lib/postgresql/data]
+
+  mongo_blog:
+    restart: "no"
+    volumes: !reset []
+    tmpfs: [/data/db]
+
+  redis:
+    restart: "no"
+    volumes: !override
+      - ./infrastructure/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    tmpfs: [/data]
+
+  blog_service:
+    restart: "no"
+    volumes: !override
+      - ./logs:/app/logs
+    tmpfs: [/app/media]
+
+  auth_service:
+    restart: "no"
+  auth_worker:
+    restart: "no"
+  api_gateway:
+    restart: "no"

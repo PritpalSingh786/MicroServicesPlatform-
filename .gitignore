@@ -8,3 +8,5 @@ logs/*
 blog_service/media/blog_uploads/*
 !blog_service/media/blog_uploads/.gitkeep
 .venv/
+test-results/
+.pytest_cache/
