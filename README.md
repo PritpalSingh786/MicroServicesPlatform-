@@ -90,49 +90,17 @@ MicroServicesPlatform/
 The browser talks **only** to the API gateway. The gateway looks at the root field of every GraphQL request and forwards it to the right service.
 
 ```mermaid
-flowchart TB
-  B["🌐 <b>Browser</b><br/>React + Vite · :9000"]
-  G["🚪 <b>API Gateway</b><br/>Django · :9001<br/>rate limit · JWT check · routing"]
-
-  subgraph SV["Services"]
-    A["🔐 <b>auth_service</b><br/>FastAPI + Strawberry · :9002"]
-    L["📝 <b>blog_service</b><br/>Django + Graphene · :9003"]
-    W["📧 <b>auth_worker</b><br/>Celery"]
-  end
-
-  subgraph ST["Data stores"]
-    P[("PostgreSQL<br/>:9004")]
-    R[("Redis<br/>:9006")]
-    D[("MongoDB<br/>:9005")]
-  end
-
-  S["✉️ SMTP server"]
-
-  B -->|"GraphQL over HTTP / WebSocket"| G
-  G -->|"auth operations"| A
-  G -->|"blog operations"| L
-  G -.->|"limits, blacklist"| R
-  A --> P
-  A --> R
-  A -.->|"queue e-mail"| W
+flowchart TD
+  U[Browser - React] --> G[API Gateway - Django]
+  G --> A[Auth Service - FastAPI]
+  G --> B[Blog Service - Django]
+  A --> P[(PostgreSQL)]
+  B --> M[(MongoDB)]
+  A --> R[(Redis)]
+  G --> R
+  A --> W[Celery Worker]
   W --> R
-  W --> S
-  L --> D
-
-  classDef client fill:#dbeafe,stroke:#2563eb,color:#0f172a
-  classDef gate fill:#fef3c7,stroke:#d97706,color:#0f172a
-  classDef svc fill:#dcfce7,stroke:#16a34a,color:#0f172a
-  classDef work fill:#f3e8ff,stroke:#9333ea,color:#0f172a
-  classDef db fill:#e0f2fe,stroke:#0284c7,color:#0f172a
-  classDef cache fill:#fee2e2,stroke:#dc2626,color:#0f172a
-  classDef ext fill:#f1f5f9,stroke:#64748b,color:#0f172a
-  class B client
-  class G gate
-  class A,L svc
-  class W work
-  class P,D db
-  class R cache
-  class S ext
+  W --> E[Email Server]
 ```
 
 **Gateway responsibilities (it owns no database and no schema):**
@@ -169,35 +137,26 @@ flowchart TB
 **Data stores**
 
 ```mermaid
-flowchart TB
-  subgraph PG["🐘 PostgreSQL · auth_service"]
-    direction TB
-    U["<b>users</b><br/>id · user_id · email<br/>hashed_password<br/>email_verified · last_login"]
-    DV["<b>devices</b><br/>device_name · ip_address<br/>user_agent · last_login"]
-    U -->|"1 to many"| DV
+flowchart TD
+  subgraph PostgreSQL
+    U[Users]
+    D[Devices]
+    U --> D
   end
 
-  subgraph MG["🍃 MongoDB · blog_service"]
-    UP["<b>uploads</b><br/>user_id · title · description<br/>images · created_at"]
+  subgraph MongoDB
+    P[Blog Posts and Images]
   end
 
-  subgraph RD["⚡ Redis"]
-    direction TB
-    K1["rate-limit counters"]
-    K2["blacklisted token ids<br/>+ user token version"]
-    K3["one-time tokens<br/>verify · reset · secure change"]
-    K4["pub/sub: logout events"]
-    K5["Celery queue (db 1)"]
+  subgraph Redis
+    R1[Rate Limits]
+    R2[Token Blacklist]
+    R3[One-Time Tokens]
+    R4[Logout Events]
+    R5[Celery Queue]
   end
 
-  U -.->|"user id inside JWT"| UP
-
-  classDef pg fill:#e0f2fe,stroke:#0284c7,color:#0f172a
-  classDef mg fill:#dcfce7,stroke:#16a34a,color:#0f172a
-  classDef rd fill:#fee2e2,stroke:#dc2626,color:#0f172a
-  class U,DV pg
-  class UP mg
-  class K1,K2,K3,K4,K5 rd
+  U -. User ID from JWT .-> P
 ```
 
 > The services share no tables: `uploads.user_id` simply stores the user id taken from the JWT.
@@ -206,39 +165,23 @@ flowchart TB
 
 ```mermaid
 sequenceDiagram
-  autonumber
-  actor U as Browser
-  participant G as API Gateway
-  participant A as auth_service
-  participant R as Redis
-  participant W as Celery worker
+  participant User
+  participant Gateway
+  participant Auth as Auth Service
+  participant Redis
+  participant Worker as Celery Worker
 
-  rect rgb(239, 246, 255)
-    Note over U,W: Register and verify e-mail
-    U->>G: register
-    G->>A: register
-    A->>A: validate, hash password, save user
-    A->>R: store verify token
-    A-->>W: queue verification e-mail
-    W-->>U: e-mail with verify link
-    U->>A: open verify link
-    A->>R: check token, mark verified
-  end
-
-  rect rgb(240, 253, 244)
-    Note over U,W: Login (platform web)
-    U->>G: login
-    G->>A: login
-    A-->>G: access token + Set-Cookie refresh_token
-    G-->>U: access token in body, refresh in HttpOnly cookie
-  end
-
-  rect rgb(254, 252, 232)
-    Note over U,W: Any later request
-    U->>G: request with Bearer access token
-    G->>R: blacklist + token-version check
-    G->>A: forward
-  end
+  User->>Gateway: Register
+  Gateway->>Auth: Forward request
+  Auth->>Redis: Save verification token
+  Auth->>Worker: Queue verification email
+  Worker-->>User: Send verification email
+  User->>Gateway: Login
+  Gateway->>Auth: Check credentials
+  Auth-->>User: Access token and refresh cookie
+  User->>Gateway: Send protected request
+  Gateway->>Redis: Check token status
+  Gateway->>Auth: Forward valid request
 ```
 
 ---
@@ -274,31 +217,15 @@ Exact versions are pinned in each `requirements.txt` and `package.json`.
 File: `.github/workflows/ci.yml`, job name **API Tests**.
 
 ```mermaid
-flowchart TB
-  PR["🔀 Pull request to main<br/>or push to main"]
-  UP["🐳 docker compose up<br/>docker-compose.ci.yml<br/>RAM databases + Mailpit"]
-  WT["⏳ Wait for health endpoints"]
-  T["🧪 pytest · 181 API tests"]
-  OK["✅ All pass<br/>Merge allowed"]
-  NO["❌ Any fail<br/>Merge blocked"]
-  DN["🧹 docker compose down -v<br/>all temporary data deleted"]
-
-  PR --> UP --> WT --> T
-  T -->|"all pass"| OK
-  T -->|"any fail"| NO
-  OK -.-> DN
-  NO -.-> DN
-
-  classDef start fill:#dbeafe,stroke:#2563eb,color:#0f172a
-  classDef step fill:#fef3c7,stroke:#d97706,color:#0f172a
-  classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a
-  classDef bad fill:#fee2e2,stroke:#dc2626,color:#0f172a
-  classDef clean fill:#f3e8ff,stroke:#9333ea,color:#0f172a
-  class PR start
-  class UP,WT,T step
-  class OK good
-  class NO bad
-  class DN clean
+flowchart TD
+  A[Push or Pull Request] --> B[GitHub Actions]
+  B --> C[Start Test Services]
+  C --> D[Run 181 API Tests]
+  D --> E{Tests pass?}
+  E -->|Yes| F[CI Passed]
+  E -->|No| G[CI Failed]
+  F --> H[Stop Test Services]
+  G --> H
 ```
 
 - **Triggers:** pull request to `main`, push to `main`, manual run.
@@ -405,22 +332,20 @@ Real-time events use a **WebSocket** with the `graphql-transport-ws` protocol.
 
 ```mermaid
 sequenceDiagram
-  autonumber
-  actor U as Browser
-  participant G as API Gateway
-  participant R as Redis
-  participant B as blog_service
-  participant M as MongoDB
+  participant User
+  participant Gateway
+  participant Redis
+  participant Blog as Blog Service
+  participant DB as MongoDB
 
-  U->>G: POST /graphql multipart<br/>(createUpload + files + Bearer token)
-  G->>G: rate limit, verify JWT signature and expiry
-  G->>R: blacklist and token-version check
-  G->>B: forward the same multipart request
-  B->>B: verify JWT, save image files
-  B->>M: insert upload document
-  B-->>G: success + upload data + image URLs
-  G-->>U: GraphQL JSON response
-  U->>B: GET image URL (static media)
+  User->>Gateway: Create post with images
+  Gateway->>Redis: Check rate limit and token
+  Gateway->>Blog: Forward request
+  Blog->>Blog: Verify token and save images
+  Blog->>DB: Save post details
+  DB-->>Blog: Saved
+  Blog-->>Gateway: Post result
+  Gateway-->>User: GraphQL response
 ```
 
 ### 9.5 Database interaction
